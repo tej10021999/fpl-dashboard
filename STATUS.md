@@ -1,7 +1,7 @@
 # FPL Dashboard — STATUS
 
 ## Current stage
-Save 07: added Stats, Fixtures, Transfers tabs; fixed missing player photos via initials fallback; more interactivity.
+Save 10: latest build deployed to Vercel (save-09-a11y). Production: https://fpl-dashboard-sigma.vercel.app
 
 ## What works
 - Project folder `fpl-dashboard/` with public GitHub repo `tej10021999/fpl-dashboard`.
@@ -12,7 +12,7 @@ Save 07: added Stats, Fixtures, Transfers tabs; fixed missing player photos via 
 - NEW: Draft Builder view with interactive pitch, budget tracker, formation selector, auto-fill best value squad, squad analysis.
 - NEW: Arena view with challenges, XP/level system, achievements badges, toast notifications.
 - Local dev: `npm run dev` → http://localhost:5173 (or PORT=...).
-- Production: https://fpl-dashboard-sigma.vercel.app (save-05 deployed, verified rendering live data).
+- Production: https://fpl-dashboard-sigma.vercel.app (save-09-a11y deployed, verified rendering live data).
 
 ## Next steps
 - Deploy new save state to Vercel when requested.
