@@ -25,6 +25,8 @@ const state = {
   filters: { q: '', pos: 'all', team: 'all', maxPrice: 16 },
   xi: null, updatedAt: null,
   view: 'dashboard',
+  statsTab: 'points',
+  fixtureTeam: null,
   // draft
   draft: { formation: '4-3-3', slots: [], bench: [] },
   draftFilters: { q: '', pos: 'all', sort: 'value' },
@@ -49,6 +51,11 @@ function initialsAvatar(name) {
   const parts = String(name || '?').trim().split(/\s+/);
   const letters = parts.length > 1 ? parts[0][0] + parts[parts.length-1][0] : parts[0].slice(0,2);
   return letters.toUpperCase();
+}
+function avatarDataUri(name) {
+  const letters = initialsAvatar(name);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="110" height="140"><rect width="100%" height="100%" fill="#1f2937"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="44" font-weight="800" fill="rgba(255,255,255,0.55)">${letters}</text></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
 function fmtDateTime(d) {
@@ -240,8 +247,8 @@ function renderTabs() {
 
 function playerPhotoImg(p, cls = '') {
   const url = photoUrl(p);
-  const fallback = `<span class="avatar-fallback">${initialsAvatar(p.name)}</span>`;
-  return `<img class="${cls}" src="${url}" alt="${esc(p.name)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallback}`;
+  const fb = avatarDataUri(p.name);
+  return `<img class="${cls}" src="${url}" alt="${esc(p.name)}" loading="lazy" onerror="this.onerror=null;this.src='${fb}'">`;
 }
 
 function renderPicks() {
@@ -338,7 +345,7 @@ function renderXI() {
     return `<div class="pitch-row">${group.map((p) => `
       <div class="slot" data-player="${p.id}">
         <span class="slot-pos">${pos}</span>
-        <img class="slot-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'" style="width:46px;height:54px;object-fit:contain;margin:0 auto 0.2rem;display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,0.4))">
+        <img class="slot-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'" style="width:46px;height:54px;object-fit:contain;margin:0 auto 0.2rem;display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,0.4))">
         <span class="slot-name">${esc(p.name)}</span>
         <span class="slot-meta">${esc(p.team)} · <span class="slot-price">${fmtPrice(p.price)}</span></span>
         <span class="slot-meta">${p.proj.toFixed(1)} proj</span>
@@ -384,7 +391,7 @@ function renderTable() {
     <tr data-player="${p.id}" class="${p.avail ? '' : 'unavail'}">
       <td class="col-player">
         <div style="display:flex;align-items:center;gap:0.4rem">
-          <img class="row-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'">
+          <img class="row-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
           <div><b>${esc(p.name)}</b><span class="team-tag">${esc(p.team)}${p.avail ? '' : ' ⚠'}</span></div>
         </div>
       </td>
@@ -519,7 +526,7 @@ function openModal(id) {
   const body = $('#modal-body');
   body.innerHTML = `
     <div class="modal-head">
-      <img class="modal-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.style.display='none'">
+      <img class="modal-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
       <div>
         <span class="pos ${POS_CLASS[p.pos]}">${p.pos}</span>
         <h2 id="modal-title">${esc(p.name)}</h2>
@@ -598,6 +605,149 @@ function showError(err) {
   if (btn) btn.addEventListener('click', () => load());
 }
 
+/* ---------- STATS VIEW ---------- */
+const STAT_TABS = [
+  { id: 'points', label: 'Top Points', key: (p) => p.totalPoints, fmt: (p) => p.totalPoints },
+  { id: 'goals', label: 'Goals', key: (p) => p.goals, fmt: (p) => p.goals },
+  { id: 'assists', label: 'Assists', key: (p) => p.assists, fmt: (p) => p.assists },
+  { id: 'xg', label: 'xG', key: (p) => p.xg, fmt: (p) => p.xg.toFixed(2) },
+  { id: 'cleansheets', label: 'Clean Sheets', key: (p) => p.cleanSheets, fmt: (p) => p.cleanSheets },
+  { id: 'form', label: 'Form', key: (p) => p.form, fmt: (p) => p.form.toFixed(1) },
+  { id: 'value', label: 'Value', key: (p) => p.value, fmt: (p) => p.value.toFixed(2) },
+  { id: 'ppg', label: 'PPG', key: (p) => p.ppg, fmt: (p) => p.ppg.toFixed(1) },
+];
+
+function renderStats() {
+  const tabsEl = $('#stats-tabs');
+  if (tabsEl) {
+    tabsEl.innerHTML = STAT_TABS.map((t) => `
+      <button class="tab ${t.id === state.statsTab ? 'active' : ''}" data-stat="${t.id}" type="button">${t.label}</button>
+    `).join('');
+  }
+  const active = STAT_TABS.find((t) => t.id === state.statsTab) || STAT_TABS[0];
+  let pool = state.players.filter((p) => p.minutes > 0);
+  // for clean sheets filter to defenders + keepers-ish but keep all
+  const sorted = [...pool].sort((a, b) => active.key(b) - active.key(a) || b.proj - a.proj).slice(0, 20);
+  const max = Math.max(...sorted.map((p) => active.key(p)), 1);
+  const body = $('#stats-body');
+  if (!body) return;
+  body.innerHTML = `
+    <div class="stats-list">
+      ${sorted.map((p, i) => {
+        const pct = Math.round((active.key(p) / max) * 100);
+        return `
+        <div class="stats-row" data-player="${p.id}">
+          <span class="stats-rank">${i + 1}</span>
+          <img class="stats-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
+          <div class="stats-info">
+            <b>${esc(p.name)}</b>
+            <span class="team-tag">${esc(p.team)} · ${p.pos}</span>
+          </div>
+          <div class="stats-bar-wrap"><div class="stats-bar"><span style="width:${pct}%"></span></div></div>
+          <span class="stats-val">${active.fmt(p)}</span>
+        </div>
+      `;
+      }).join('')}
+    </div>
+  `;
+  body.querySelectorAll('[data-player]').forEach((el) => {
+    el.addEventListener('click', () => openModal(Number(el.dataset.player)));
+  });
+}
+
+/* ---------- FIXTURES VIEW ---------- */
+function renderFixtures() {
+  const teams = [...state.teams].sort((a, b) => a.avgDiff5 - b.avgDiff5 || a.short.localeCompare(b.short));
+  const gws = [];
+  for (let i = 0; i < NEXT_FIXTURES; i++) gws.push(state.nextGw + i);
+  const header = `<div class="heat-head"></div>` + gws.map((g) => `<div class="heat-head">GW${g}</div>`).join('');
+  const rows = teams.map((t) => {
+    const byGw = Object.fromEntries((t.fixtures || []).map((f) => [f.gw, f]));
+    const cells = gws.map((g) => {
+      const f = byGw[g];
+      if (!f) return `<div class="heat-cell blank">—</div>`;
+      const d = clamp(Math.round(f.diff), 1, 5);
+      return `<div class="heat-cell diff-${d}" title="GW${g}: ${esc(f.opp)} (${f.home ? 'home' : 'away'}) — difficulty ${f.diff}">${esc(f.opp)}<small>${f.home ? 'H' : 'A'} · ${f.diff}</small></div>`;
+    }).join('');
+    return `<div class="heat-label">${esc(t.short)} <span class="heat-avg">${t.avgDiff5.toFixed(1)}</span></div>${cells}`;
+  }).join('');
+  const body = $('#fixtures-body');
+  if (body) body.innerHTML = `<div class="heat-grid">${header}${rows}</div>`;
+
+  // team ticker select
+  const sel = $('#fixture-team');
+  if (sel) {
+    const cur = state.fixtureTeam || (state.teams[0] ? state.teams[0].short : null);
+    if (!state.fixtureTeam) state.fixtureTeam = cur;
+    sel.innerHTML = state.teams.map((t) => `<option value="${esc(t.short)}" ${t.short === state.fixtureTeam ? 'selected' : ''}>${esc(t.short)} — ${esc(t.name)}</option>`).join('');
+    renderTeamFixtureDetail();
+  }
+}
+
+function renderTeamFixtureDetail() {
+  const el = $('#team-fixture-detail');
+  if (!el) return;
+  const team = state.teams.find((t) => t.short === state.fixtureTeam);
+  if (!team) { el.innerHTML = ''; return; }
+  const fixtures = team.fixtures || [];
+  const avg = team.avgDiff5;
+  el.innerHTML = `
+    <div class="team-fixture-head">
+      <h3>${esc(team.name)} <span class="team-tag">${esc(team.short)}</span></h3>
+      <span class="heat-avg">Avg difficulty over next 5: ${avg.toFixed(1)}</span>
+    </div>
+    <div class="fx-list">
+      ${fixtures.map((f) => `
+        <div class="fx-item">
+          <span>GW ${f.gw}</span>
+          <span>${esc(f.opp)}</span>
+          <span class="diff-label">${f.home ? 'Home' : 'Away'}</span>
+          <span class="diff-label">Diff ${f.diff}</span>
+          <span class="fx diff-${clamp(Math.round(f.diff), 1, 5)}">${f.diff}</span>
+        </div>
+      `).join('') || '<p class="sub">No fixtures found.</p>'}
+    </div>
+  `;
+}
+
+/* ---------- TRANSFERS VIEW ---------- */
+function renderTransfers() {
+  const body = $('#transfers-body');
+  if (!body) return;
+  const risers = [...state.players].filter((p) => p.costChange > 0).sort((a, b) => b.costChange - a.costChange).slice(0, 8);
+  const fallers = [...state.players].filter((p) => p.costChange < 0).sort((a, b) => a.costChange - b.costChange).slice(0, 8);
+  const owned = [...state.players].filter((p) => p.minutes > 0).sort((a, b) => b.ownership - a.ownership).slice(0, 8);
+  const diffs = [...state.players].filter((p) => p.avail && p.minutes >= 180 && p.ownership < 10).sort((a, b) => b.value - a.value).slice(0, 8);
+
+  function list(title, items, metric) {
+    return `
+      <div class="analysis-card transfer-card">
+        <h4>${title}</h4>
+        <ul class="transfer-list">
+          ${items.map((p) => `
+            <li data-player="${p.id}">
+              <img src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
+              <span class="tl-name">${esc(p.name)} <span class="team-tag">${esc(p.team)}</span></span>
+              <span class="tl-metric">${metric(p)}</span>
+            </li>
+          `).join('') || '<li class="sub">None</li>'}
+        </ul>
+      </div>
+    `;
+  }
+  body.innerHTML = `
+    <div class="analysis-grid">
+      ${list('Price Risers', risers, (p) => `+£${p.costChange.toFixed(1)}m`)}
+      ${list('Price Fallers', fallers, (p) => `£${p.costChange.toFixed(1)}m`)}
+      ${list('Most Owned', owned, (p) => `${p.ownership.toFixed(1)}%`)}
+      ${list('Differentials (<10%)', diffs, (p) => `${p.value.toFixed(2)} pts/£m`)}
+    </div>
+  `;
+  body.querySelectorAll('[data-player]').forEach((el) => {
+    el.addEventListener('click', () => openModal(Number(el.dataset.player)));
+  });
+}
+
 function renderAll() {
   renderHeader();
   renderKpis();
@@ -612,6 +762,9 @@ function renderAll() {
   state.updatedAt = new Date();
   renderDraft();
   renderArena();
+  renderStats();
+  renderFixtures();
+  renderTransfers();
   renderLevel();
 }
 
@@ -781,7 +934,7 @@ function renderDraftPitch() {
         cells.push(`
           <div class="draft-slot filled" data-remove="${p.id}">
             <span class="ds-pos">${pos}</span>
-            <img class="ds-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'">
+            <img class="ds-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
             <span class="ds-name">${esc(p.name)}</span>
             <span class="ds-meta">${esc(p.team)} · ${fmtPrice(p.price)}</span>
             <span class="remove-x">✕</span>
@@ -821,7 +974,7 @@ function renderDraftBench() {
   bench.innerHTML = benchPlayers.map((p) => `
     <div class="draft-slot filled" style="width:100px;min-height:80px" data-remove="${p.id}">
       <span class="ds-pos">BENCH</span>
-      <img class="ds-photo" src="${photoUrl(p)}" alt="" style="width:36px;height:42px" onerror="this.style.display='none'">
+      <img class="ds-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" style="width:36px;height:42px" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
       <span class="ds-name" style="font-size:0.75rem">${esc(p.name)}</span>
       <span class="remove-x">✕</span>
     </div>
@@ -845,7 +998,7 @@ function renderDraftPool() {
   const inSquad = new Set(state.draft.slots.map((p) => p.id));
   pool.innerHTML = rows.slice(0, 80).map((p) => `
     <div class="pool-card ${inSquad.has(p.id) ? 'in-squad' : ''}" data-add="${p.id}">
-      <img class="pc-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'">
+      <img class="pc-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.onerror=null;this.src='${avatarDataUri(p.name)}'">
       <span class="pc-name">${esc(p.name)}</span>
       <span class="pc-meta">${esc(p.team)} · ${p.pos}</span>
       <span class="pc-price">${fmtPrice(p.price)}</span>
@@ -1109,6 +1262,9 @@ function switchView(v) {
   grantXp(2, 'Switched view');
   if (v === 'draft') unlockBadge('explorer', 'Explorer', 'Viewed all tabs');
   if (v === 'arena') renderArena();
+  if (v === 'stats') renderStats();
+  if (v === 'fixtures') renderFixtures();
+  if (v === 'transfers') renderTransfers();
 }
 
 /* ---------- WIRE EVENTS ---------- */
@@ -1198,6 +1354,23 @@ function wireEvents() {
   if (dp) dp.addEventListener('change', (e) => { state.draftFilters.pos = e.target.value; renderDraftPool(); });
   const dsort = $('#draft-sort');
   if (dsort) dsort.addEventListener('change', (e) => { state.draftFilters.sort = e.target.value; renderDraftPool(); });
+
+  // stats tabs
+  const statsTabs = $('#stats-tabs');
+  if (statsTabs) statsTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-stat]');
+    if (!btn) return;
+    state.statsTab = btn.dataset.stat;
+    renderStats();
+    grantXp(1, 'Changed stat');
+  });
+
+  // fixture team select
+  const ft = $('#fixture-team');
+  if (ft) ft.addEventListener('change', (e) => {
+    state.fixtureTeam = e.target.value;
+    renderTeamFixtureDetail();
+  });
 }
 
 document.addEventListener('DOMContentLoaded', () => {

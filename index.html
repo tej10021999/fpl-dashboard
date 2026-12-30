@@ -38,6 +38,9 @@
   <button class="tab active" data-view="dashboard" type="button">📊 Dashboard</button>
   <button class="tab" data-view="draft" type="button">🧩 Draft Builder</button>
   <button class="tab" data-view="arena" type="button">🎮 Arena</button>
+  <button class="tab" data-view="stats" type="button">📈 Stats</button>
+  <button class="tab" data-view="fixtures" type="button">🗓️ Fixtures</button>
+  <button class="tab" data-view="transfers" type="button">💸 Transfers</button>
 </nav>
 
 <main id="app">
@@ -215,6 +218,56 @@
       <section class="panel" id="draft-analysis">
         <h3 class="panel-title">Squad Analysis</h3>
         <div id="draft-analysis-body"></div>
+      </section>
+    </div>
+
+    <!-- STATS VIEW -->
+    <div id="view-stats" class="view hidden">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>📈 Statistical Leaders</h2>
+            <p class="sub">Top performers across key metrics. Click any player for details.</p>
+          </div>
+          <div class="tabs" id="stats-tabs" role="tablist"></div>
+        </div>
+        <div id="stats-body"></div>
+      </section>
+    </div>
+
+    <!-- FIXTURES VIEW -->
+    <div id="view-fixtures" class="view hidden">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>🗓️ Fixture Difficulty</h2>
+            <p class="sub">Next 5 gameweeks. Easiest runs at the top.</p>
+          </div>
+        </div>
+        <div id="fixtures-body"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>🔍 Team Ticker</h2>
+            <p class="sub">Pick a team to see its upcoming run.</p>
+          </div>
+          <select id="fixture-team" class="field-select"></select>
+        </div>
+        <div id="team-fixture-detail"></div>
+      </section>
+    </div>
+
+    <!-- TRANSFERS VIEW -->
+    <div id="view-transfers" class="view hidden">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>💸 Transfers & Price Watch</h2>
+            <p class="sub">Price changes this gameweek, most owned, and value differentials.</p>
+          </div>
+        </div>
+        <div id="transfers-body"></div>
       </section>
     </div>
 

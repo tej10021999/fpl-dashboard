@@ -1,7 +1,7 @@
 # FPL Dashboard — STATUS
 
 ## Current stage
-Save 06: graphic redesign deployed to Vercel and verified.
+Save 07: added Stats, Fixtures, Transfers tabs; fixed missing player photos via initials fallback; more interactivity.
 
 ## What works
 - Project folder `fpl-dashboard/` with public GitHub repo `tej10021999/fpl-dashboard`.
