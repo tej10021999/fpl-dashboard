@@ -1,18 +1,18 @@
 # FPL Dashboard — STATUS
 
 ## Current stage
-Initial scaffold complete: static dashboard + Vercel API proxy + dev server.
+Save 02: working dashboard with live FPL data, elite picks, Value XI, price-vs-points chart, fixture heatmap and player explorer.
 
 ## What works
-- Project folder created (`fpl-dashboard/`).
-- Frontend: `index.html`, `styles.css`, `app.js`.
-- API proxy: `/api/fpl` (Vercel serverless) + local dev proxy.
-- Local dev: `npm run dev`.
+- Project folder `fpl-dashboard/` with public GitHub repo `tej10021999/fpl-dashboard`.
+- Frontend: `index.html`, `styles.css`, `app.js` (vanilla JS, no build step).
+- Data: FPL `bootstrap-static` + `fixtures` via `/api/fpl` proxy (Vercel serverless + local dev proxy).
+- Features: KPIs, Elite Picks tabs (Best Value, Budget Gems, Premium, Differentials, Captain), Value XI (4-4-2, £83.0m), scatter chart, fixture heatmap, sortable/filterable player table, player detail modal.
+- Local dev: `npm run dev` → http://localhost:5173.
 
 ## Next steps
-- Run the dev server and check the dashboard in a browser.
-- Fix any layout or data issues found.
-- Commit and tag the first save state.
+- Deploy a chosen save state to Vercel when asked, for visual review.
+- Polish responsiveness and add more recommendations if needed.
 
 ## How to run
 - Dev: `npm run dev` then open `http://localhost:5173`.

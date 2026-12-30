@@ -626,6 +626,7 @@ function wireEvents() {
   });
 
   $('#modal-close').addEventListener('click', closeModal);
+  $('#modal-backdrop').addEventListener('click', closeModal);
   $('#modal').addEventListener('click', (e) => { if (e.target === $('#modal')) closeModal(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal();
