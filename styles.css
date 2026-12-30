@@ -871,3 +871,22 @@ tbody td { padding: 0.5rem 0.5rem; vertical-align: middle; }
 @media (max-width: 720px) {
   .stats-row { grid-template-columns: 28px 36px 1fr 100px 60px; }
 }
+
+/* accessibility & interaction polish */
+html { color-scheme: dark; }
+.skip-link {
+  position: absolute; left: -9999px; top: 0; z-index: 1000;
+  background: var(--accent); color: #000; padding: 0.5rem 0.8rem; border-radius: 0 0 8px 0;
+}
+.skip-link:focus { left: 0; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 6px; }
+button, input, select, textarea { touch-action: manipulation; }
+.modal { overscroll-behavior: contain; }
+body, main { overflow-x: hidden; }
+h1, h2, h3, h4 { text-wrap: balance; }
+#player-tbody tr { content-visibility: auto; contain-intrinsic-size: 0 44px; }
+.col-player b, .col-fx { font-variant-numeric: tabular-nums; }
+td { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .tab:hover, .btn:hover, .pick-card:hover { transform: none; }
+}

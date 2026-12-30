@@ -248,13 +248,18 @@ function renderTabs() {
 function playerPhotoImg(p, cls = '') {
   const url = photoUrl(p);
   const fb = avatarDataUri(p.name);
-  return `<img class="${cls}" src="${url}" alt="${esc(p.name)}" loading="lazy" onerror="this.onerror=null;this.src='${fb}'">`;
+  return `<img class="${cls}" src="${url}" alt="${esc(p.name)}" width="110" height="140" loading="lazy" onerror="this.onerror=null;this.src='${fb}'">`;
 }
 
 function renderPicks() {
   const active = state.tabs.find((t) => t.id === state.activeTab) || state.tabs[0];
   if (!active) return;
   const list = active.pool.slice(0, 6);
+  if (!list.length) {
+    $('#picks-sub').textContent = 'No players match this filter.';
+    $('#pick-cards').innerHTML = '<p class="sub">No players found. Try another tab.</p>';
+    return;
+  }
   const barMax = Math.max(...list.map((p) => active.bar(p)), 0.001);
   $('#picks-sub').textContent = `${list.length} players · ${active.hint}`;
   $('#pick-cards').innerHTML = list.map((p) => {
@@ -387,6 +392,11 @@ function renderTable() {
   });
 
   const tbody = $('#player-tbody');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="11" class="sub" style="text-align:center;padding:1.5rem">No players match these filters.</td></tr>';
+    $('#table-sub').textContent = `0 of ${state.players.length} players`;
+    return;
+  }
   tbody.innerHTML = rows.map((p) => `
     <tr data-player="${p.id}" class="${p.avail ? '' : 'unavail'}">
       <td class="col-player">
@@ -1256,9 +1266,11 @@ function attachTilt() {
 
 /* ---------- VIEW SWITCHING ---------- */
 function switchView(v) {
+  if (!['dashboard','draft','arena','stats','fixtures','transfers'].includes(v)) v = 'dashboard';
   state.view = v;
   $$('.view').forEach((el) => el.classList.toggle('hidden', el.id !== `view-${v}`));
   $$('#main-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
+  try { if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); } catch (e) {}
   grantXp(2, 'Switched view');
   if (v === 'draft') unlockBadge('explorer', 'Explorer', 'Viewed all tabs');
   if (v === 'arena') renderArena();
@@ -1376,7 +1388,14 @@ function wireEvents() {
 document.addEventListener('DOMContentLoaded', () => {
   wireEvents();
   initCursor();
-  load();
+  window.addEventListener('hashchange', () => {
+    const v = (location.hash || '').replace(/^#/, '');
+    if (v && v !== state.view) switchView(v);
+  });
+  load().then(() => {
+    const v = (location.hash || '').replace(/^#/, '');
+    if (v && v !== state.view) switchView(v);
+  });
 });
 
 // scout badge: count player-card opens

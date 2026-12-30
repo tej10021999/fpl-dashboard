@@ -3,12 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060a18">
+<meta name="color-scheme" content="dark">
 <title>FPL Dashboard — best points for your money</title>
 <meta name="description" content="Live Fantasy Premier League stats, fixture difficulty, value picks and a draft team builder.">
 <link rel="preconnect" href="https://resources.premierleague.com">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a href="#app" class="skip-link">Skip to main content</a>
 <canvas id="bg-canvas" aria-hidden="true"></canvas>
 <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
 
@@ -30,7 +33,7 @@
       <span id="level-text">Lvl 1</span>
       <span class="level-xp"><span id="level-bar"></span></span>
     </div>
-    <button id="refresh-btn" class="btn btn-ghost" type="button">⟳ Refresh</button>
+    <button id="refresh-btn" class="btn btn-ghost" type="button" aria-label="Refresh live FPL data">⟳ Refresh</button>
   </div>
 </header>
 
