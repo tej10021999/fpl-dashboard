@@ -49,6 +49,26 @@ async function fetchFpl(path) {
   return res.json();
 }
 
+async function load() {
+  setLoading();
+  try {
+    const loadingEl = $('#loading');
+    if (loadingEl) loadingEl.textContent = 'Loading live FPL data… (fetching)';
+    const [boot, fixtures] = await Promise.all([fetchFpl('bootstrap-static'), fetchFpl('fixtures')]);
+    if (loadingEl) loadingEl.textContent = 'Loading live FPL data… (building model)';
+    applyModel(boot, fixtures);
+    state.tabs = computeTabs();
+    if (!state.tabs.some(t => t.id === state.activeTab)) state.activeTab = state.tabs[0].id;
+    state.xi = computeValueXI();
+    if (loadingEl) loadingEl.textContent = 'Loading live FPL data… (rendering)';
+    state.updatedAt = new Date();
+    renderAll();
+  } catch (err) {
+    console.error('FPL load failed:', err);
+    showError(err);
+  }
+}
+
 function applyModel(boot, fixtures) {
   const teams = boot.teams.map((t) => ({
     id: t.id,
