@@ -1,0 +1,7 @@
+STATUS.md
+AGENTS.md
+dev/
+.tmp/
+.gitignore
+.vercelignore
+package.json

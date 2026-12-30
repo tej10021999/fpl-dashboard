@@ -1,0 +1,12 @@
+{
+  "name": "fpl-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Interactive Fantasy Premier League stats dashboard.",
+  "scripts": {
+    "dev": "node dev/serve.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
