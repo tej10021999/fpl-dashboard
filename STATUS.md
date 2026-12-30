@@ -1,7 +1,7 @@
 # FPL Dashboard — STATUS
 
 ## Current stage
-Save 05: graphic-intensive redesign with player photos, cursor-responsive effects, draft builder and arena.
+Save 06: graphic redesign deployed to Vercel and verified.
 
 ## What works
 - Project folder `fpl-dashboard/` with public GitHub repo `tej10021999/fpl-dashboard`.
@@ -12,7 +12,7 @@ Save 05: graphic-intensive redesign with player photos, cursor-responsive effect
 - NEW: Draft Builder view with interactive pitch, budget tracker, formation selector, auto-fill best value squad, squad analysis.
 - NEW: Arena view with challenges, XP/level system, achievements badges, toast notifications.
 - Local dev: `npm run dev` → http://localhost:5173 (or PORT=...).
-- Production: https://fpl-dashboard-sigma.vercel.app (previous save; redeploy on request).
+- Production: https://fpl-dashboard-sigma.vercel.app (save-05 deployed, verified rendering live data).
 
 ## Next steps
 - Deploy new save state to Vercel when requested.
