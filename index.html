@@ -4,13 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FPL Dashboard — best points for your money</title>
-<meta name="description" content="Live Fantasy Premier League player stats, fixture difficulty and value picks.">
+<meta name="description" content="Live Fantasy Premier League stats, fixture difficulty, value picks and a draft team builder.">
+<link rel="preconnect" href="https://resources.premierleague.com">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<canvas id="bg-canvas" aria-hidden="true"></canvas>
+<div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
+
 <header class="topbar">
   <div class="brand">
-    <div class="logo" aria-hidden="true">⚽</div>
+    <div class="logo" aria-hidden="true">
+      <span class="logo-ball">⚽</span>
+      <span class="logo-ring"></span>
+    </div>
     <div>
       <h1>FPL Dashboard</h1>
       <p class="tagline">Best points for your money — live Premier League stats</p>
@@ -18,123 +25,216 @@
   </div>
   <div class="header-meta">
     <div id="gw-info" class="meta-line">Loading gameweek…</div>
+    <div class="level-chip" id="level-chip" title="Your manager level">
+      <span class="level-icon">🏆</span>
+      <span id="level-text">Lvl 1</span>
+      <span class="level-xp"><span id="level-bar"></span></span>
+    </div>
     <button id="refresh-btn" class="btn btn-ghost" type="button">⟳ Refresh</button>
   </div>
 </header>
+
+<nav class="tabs nav-tabs" id="main-tabs" role="tablist">
+  <button class="tab active" data-view="dashboard" type="button">📊 Dashboard</button>
+  <button class="tab" data-view="draft" type="button">🧩 Draft Builder</button>
+  <button class="tab" data-view="arena" type="button">🎮 Arena</button>
+</nav>
 
 <main id="app">
   <div id="loading" class="status-box">Loading live FPL data…</div>
   <div id="error" class="status-box hidden"></div>
   <div id="content" class="hidden">
 
-    <section class="kpis" id="kpis"></section>
+    <!-- DASHBOARD VIEW -->
+    <div id="view-dashboard" class="view">
+      <section class="kpis" id="kpis"></section>
 
-    <section class="panel" id="picks-panel">
-      <div class="panel-head">
-        <div>
-          <h2>Elite Picks</h2>
-          <p class="sub" id="picks-sub"></p>
-        </div>
-        <div id="tabs" class="tabs" role="tablist"></div>
-      </div>
-      <div id="pick-cards" class="cards"></div>
-    </section>
-
-    <section class="panel" id="xi-panel">
-      <div class="panel-head">
-        <div>
-          <h2>Value XI</h2>
-          <p class="sub">Best value 4-4-2 under £83.0m. A guide, not a locked-in team.</p>
-        </div>
-        <div id="xi-total" class="xi-total"></div>
-      </div>
-      <div id="pitch" class="pitch"></div>
-    </section>
-
-    <div class="two-col">
-      <section class="panel" id="scatter-panel">
+      <section class="panel" id="picks-panel">
         <div class="panel-head">
           <div>
-            <h2>Price vs Points</h2>
-            <p class="sub">Season total points against price. Hover for details, click a dot.</p>
+            <h2>Elite Picks</h2>
+            <p class="sub" id="picks-sub"></p>
           </div>
+          <div id="tabs" class="tabs" role="tablist"></div>
         </div>
-        <div class="chart-wrap" id="scatter-wrap">
-          <svg id="scatter" viewBox="0 0 760 420" preserveAspectRatio="xMidYMid meet" aria-label="Price versus points scatter chart"></svg>
-          <div id="chart-tooltip" class="chart-tooltip hidden"></div>
-        </div>
-        <div class="legend" id="scatter-legend"></div>
+        <div id="pick-cards" class="cards"></div>
       </section>
 
-      <section class="panel" id="heat-panel">
+      <section class="panel" id="xi-panel">
         <div class="panel-head">
           <div>
-            <h2>Fixture Difficulty</h2>
-            <p class="sub">Next 5 gameweeks, easiest runs first.</p>
+            <h2>Value XI</h2>
+            <p class="sub">Best value 4-4-2 under £83.0m. A guide, not a locked-in team.</p>
+          </div>
+          <div id="xi-total" class="xi-total"></div>
+        </div>
+        <div id="pitch" class="pitch"></div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel" id="scatter-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Price vs Points</h2>
+              <p class="sub">Season total points against price. Hover for details, click a dot.</p>
+            </div>
+          </div>
+          <div class="chart-wrap" id="scatter-wrap">
+            <svg id="scatter" viewBox="0 0 760 420" preserveAspectRatio="xMidYMid meet" aria-label="Price versus points scatter chart"></svg>
+            <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="legend" id="scatter-legend"></div>
+        </section>
+
+        <section class="panel" id="heat-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Fixture Difficulty</h2>
+              <p class="sub">Next 5 gameweeks, easiest runs first.</p>
+            </div>
+          </div>
+          <div id="heatmap" class="heatmap"></div>
+        </section>
+      </div>
+
+      <section class="panel" id="table-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Player Explorer</h2>
+            <p class="sub" id="table-sub"></p>
           </div>
         </div>
-        <div id="heatmap" class="heatmap"></div>
+        <div class="filters">
+          <label class="field search-field">
+            <span class="sr-only">Search players</span>
+            <input id="filter-search" type="search" placeholder="Search player or team…" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Position</span>
+            <select id="filter-pos">
+              <option value="all">All</option>
+              <option value="GK">Goalkeeper</option>
+              <option value="DEF">Defender</option>
+              <option value="MID">Midfielder</option>
+              <option value="FWD">Forward</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Team</span>
+            <select id="filter-team">
+              <option value="all">All teams</option>
+            </select>
+          </label>
+          <label class="field price-field">
+            <span>Max price: <b id="filter-price-label">Any</b></span>
+            <input id="filter-price" type="range" min="4" max="16" step="0.5" value="16">
+          </label>
+          <button id="filter-reset" class="btn btn-ghost" type="button">Reset</button>
+        </div>
+        <div class="table-wrap">
+          <table id="player-table">
+            <thead>
+              <tr>
+                <th data-sort="name">Player</th>
+                <th data-sort="pos">Pos</th>
+                <th data-sort="price">Price</th>
+                <th data-sort="pts">Pts</th>
+                <th data-sort="form">Form</th>
+                <th data-sort="ppg">PPG</th>
+                <th data-sort="ep">EP next</th>
+                <th data-sort="own">Own %</th>
+                <th data-sort="proj">Proj</th>
+                <th data-sort="value">Value</th>
+                <th>Next 5</th>
+              </tr>
+            </thead>
+            <tbody id="player-tbody"></tbody>
+          </table>
+        </div>
       </section>
     </div>
 
-    <section class="panel" id="table-panel">
-      <div class="panel-head">
-        <div>
-          <h2>Player Explorer</h2>
-          <p class="sub" id="table-sub"></p>
+    <!-- DRAFT BUILDER VIEW -->
+    <div id="view-draft" class="view hidden">
+      <section class="panel draft-hero">
+        <div class="draft-head">
+          <div>
+            <h2>🧩 Draft Builder</h2>
+            <p class="sub">Build your own 15-player squad. Track budget, projected points, and value. Auto-fill the best value team in one click.</p>
+          </div>
+          <div class="draft-actions">
+            <select id="draft-formation" class="field-select">
+              <option value="3-4-3">3-4-3</option>
+              <option value="3-5-2">3-5-2</option>
+              <option value="4-3-3" selected>4-3-3</option>
+              <option value="4-4-2">4-4-2</option>
+              <option value="4-5-1">4-5-1</option>
+              <option value="5-3-2">5-3-2</option>
+            </select>
+            <button id="draft-autofill" class="btn btn-primary" type="button">⚡ Auto-fill Best</button>
+            <button id="draft-clear" class="btn btn-ghost" type="button">Clear</button>
+          </div>
         </div>
+        <div class="draft-stats" id="draft-stats"></div>
+      </section>
+
+      <div class="draft-layout">
+        <section class="panel pitch-panel">
+          <h3 class="panel-title">Your Squad</h3>
+          <div id="draft-pitch" class="draft-pitch"></div>
+          <div class="bench-wrap">
+            <h4>Bench</h4>
+            <div id="draft-bench" class="draft-bench"></div>
+          </div>
+        </section>
+
+        <section class="panel pool-panel">
+          <div class="pool-head">
+            <h3 class="panel-title">Player Pool</h3>
+            <div class="pool-filters">
+              <input id="draft-search" type="search" placeholder="Search…" class="draft-search">
+              <select id="draft-pos" class="field-select">
+                <option value="all">All</option>
+                <option value="GK">GK</option>
+                <option value="DEF">DEF</option>
+                <option value="MID">MID</option>
+                <option value="FWD">FWD</option>
+              </select>
+              <select id="draft-sort" class="field-select">
+                <option value="value">Value</option>
+                <option value="proj">Proj</option>
+                <option value="price">Price</option>
+                <option value="pts">Pts</option>
+              </select>
+            </div>
+          </div>
+          <div id="draft-pool" class="draft-pool"></div>
+        </section>
       </div>
-      <div class="filters">
-        <label class="field search-field">
-          <span class="sr-only">Search players</span>
-          <input id="filter-search" type="search" placeholder="Search player or team…" autocomplete="off">
-        </label>
-        <label class="field">
-          <span>Position</span>
-          <select id="filter-pos">
-            <option value="all">All</option>
-            <option value="GK">Goalkeeper</option>
-            <option value="DEF">Defender</option>
-            <option value="MID">Midfielder</option>
-            <option value="FWD">Forward</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Team</span>
-          <select id="filter-team">
-            <option value="all">All teams</option>
-          </select>
-        </label>
-        <label class="field price-field">
-          <span>Max price: <b id="filter-price-label">Any</b></span>
-          <input id="filter-price" type="range" min="4" max="16" step="0.5" value="16">
-        </label>
-        <button id="filter-reset" class="btn btn-ghost" type="button">Reset</button>
-      </div>
-      <div class="table-wrap">
-        <table id="player-table">
-          <thead>
-            <tr>
-              <th data-sort="name">Player</th>
-              <th data-sort="pos">Pos</th>
-              <th data-sort="price">Price</th>
-              <th data-sort="pts">Pts</th>
-              <th data-sort="form">Form</th>
-              <th data-sort="ppg">PPG</th>
-              <th data-sort="ep">EP next</th>
-              <th data-sort="own">Own %</th>
-              <th data-sort="proj">Proj</th>
-              <th data-sort="value">Value</th>
-              <th>Next 5</th>
-            </tr>
-          </thead>
-          <tbody id="player-tbody"></tbody>
-        </table>
-      </div>
-    </section>
+
+      <section class="panel" id="draft-analysis">
+        <h3 class="panel-title">Squad Analysis</h3>
+        <div id="draft-analysis-body"></div>
+      </section>
+    </div>
+
+    <!-- ARENA VIEW -->
+    <div id="view-arena" class="view hidden">
+      <section class="panel">
+        <h2>🎮 Arena</h2>
+        <p class="sub">Gamified challenges. Earn XP by exploring and building.</p>
+        <div class="arena-grid" id="arena-grid"></div>
+      </section>
+      <section class="panel">
+        <h3 class="panel-title">Achievements</h3>
+        <div class="badges" id="badges"></div>
+      </section>
+    </div>
 
   </div>
 </main>
+
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
   <div class="modal-backdrop" id="modal-backdrop"></div>

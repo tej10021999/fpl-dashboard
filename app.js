@@ -2,32 +2,54 @@
 
 const POS = { 1: 'GK', 2: 'DEF', 3: 'MID', 4: 'FWD' };
 const POS_CLASS = { GK: 'pos-gk', DEF: 'pos-def', MID: 'pos-mid', FWD: 'pos-fwd' };
+const POS_COLOR = { GK: 'var(--gk)', DEF: 'var(--def)', MID: 'var(--mid)', FWD: 'var(--fwd)' };
 const NEXT_FIXTURES = 5;
 const XI_BUDGET = 83.0;
 const XI_FORMATION = { GK: 1, DEF: 4, MID: 4, FWD: 2 };
+const DRAFT_BUDGET = 100.0;
+const DRAFT_SQUAD = 15;
+const DRAFT_STARTERS = 11;
+const FORMATIONS = {
+  '3-4-3': { GK:1, DEF:3, MID:4, FWD:3 },
+  '3-5-2': { GK:1, DEF:3, MID:5, FWD:2 },
+  '4-3-3': { GK:1, DEF:4, MID:3, FWD:3 },
+  '4-4-2': { GK:1, DEF:4, MID:4, FWD:2 },
+  '4-5-1': { GK:1, DEF:4, MID:5, FWD:1 },
+  '5-3-2': { GK:1, DEF:5, MID:3, FWD:2 },
+};
 
 const state = {
-  teams: [],
-  teamById: {},
-  players: [],
-  playerMap: new Map(),
-  nextGw: null,
-  currentGw: null,
-  nextDeadline: null,
-  gamesPlayed: 0,
-  tabs: [],
-  activeTab: 'value',
-  sort: { key: 'value', dir: -1 },
+  teams: [], teamById: {}, players: [], playerMap: new Map(),
+  nextGw: null, currentGw: null, nextDeadline: null, gamesPlayed: 0,
+  tabs: [], activeTab: 'value', sort: { key: 'value', dir: -1 },
   filters: { q: '', pos: 'all', team: 'all', maxPrice: 16 },
-  xi: null,
-  updatedAt: null,
+  xi: null, updatedAt: null,
+  view: 'dashboard',
+  // draft
+  draft: { formation: '4-3-3', slots: [], bench: [] },
+  draftFilters: { q: '', pos: 'all', sort: 'value' },
+  // gamification
+  xp: 0, level: 1, badges: new Set(), toasts: [],
+  scoutCount: 0,
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtPrice = (p) => `£${p.toFixed(1)}m`;
+
+function photoUrl(p) {
+  if (!p) return '';
+  const code = p.code || p.id;
+  return `https://resources.premierleague.com/premierleague/photos/players/110x140/p${code}.png`;
+}
+function initialsAvatar(name) {
+  const parts = String(name || '?').trim().split(/\s+/);
+  const letters = parts.length > 1 ? parts[0][0] + parts[parts.length-1][0] : parts[0].slice(0,2);
+  return letters.toUpperCase();
+}
 
 function fmtDateTime(d) {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) +
@@ -63,6 +85,9 @@ async function load() {
     if (loadingEl) loadingEl.textContent = 'Loading live FPL data… (rendering)';
     state.updatedAt = new Date();
     renderAll();
+    grantXp(20, 'Loaded live data');
+    unlockBadge('first_load', 'First Whistle', 'Loaded live FPL data');
+    initDraft();
   } catch (err) {
     console.error('FPL load failed:', err);
     showError(err);
@@ -71,13 +96,9 @@ async function load() {
 
 function applyModel(boot, fixtures) {
   const teams = boot.teams.map((t) => ({
-    id: t.id,
-    short: t.short_name,
-    name: t.name,
-    attackHome: t.strength_attack_home,
-    attackAway: t.strength_attack_away,
-    defenceHome: t.strength_defence_home,
-    defenceAway: t.strength_defence_away,
+    id: t.id, short: t.short_name, name: t.name,
+    attackHome: t.strength_attack_home, attackAway: t.strength_attack_away,
+    defenceHome: t.strength_defence_home, defenceAway: t.strength_defence_away,
   }));
   const teamById = Object.fromEntries(teams.map((t) => [t.id, t]));
   const events = boot.events;
@@ -117,40 +138,21 @@ function applyModel(boot, fixtures) {
     const minutes = num(p.minutes);
     const ict90 = minutes > 0 ? num(p.ict_index) * 90 / minutes : 0;
     return {
-      id: p.id,
+      id: p.id, code: p.code, photo: p.photo,
       name: p.web_name || p.known_name || `${p.first_name} ${p.second_name}`,
       fullName: `${p.first_name} ${p.second_name}`,
-      teamId: p.team,
-      team: team.short,
-      teamName: team.name,
-      posId: p.element_type,
-      pos: POS[p.element_type] || '?',
-      price,
-      totalPoints: num(p.total_points),
-      eventPoints: num(p.event_points),
-      form, ppg, ep,
-      ownership: num(p.selected_by_percent),
-      minutes, starts: num(p.starts),
-      goals: num(p.goals_scored),
-      assists: num(p.assists),
-      xg: num(p.expected_goals),
-      xa: num(p.expected_assists),
-      xgi: num(p.expected_goal_involvements),
-      ict: num(p.ict_index), ict90,
-      bonus: num(p.bonus),
-      cleanSheets: num(p.clean_sheets),
-      saves: num(p.saves),
-      goalsConceded: num(p.goals_conceded),
-      defContrib: num(p.defensive_contribution),
-      bps: num(p.bps),
-      status: p.status, avail, news: p.news || '', chance,
-      fixtures: team.fixtures,
-      avgDiff3: team.avgDiff3,
-      avgDiff5: team.avgDiff5,
-      proj, value,
-      ppm: price > 0 ? num(p.total_points) / price : 0,
-      valueForm: num(p.value_form),
-      costChange: num(p.cost_change_event),
+      teamId: p.team, team: team.short, teamName: team.name,
+      posId: p.element_type, pos: POS[p.element_type] || '?',
+      price, totalPoints: num(p.total_points), eventPoints: num(p.event_points),
+      form, ppg, ep, ownership: num(p.selected_by_percent),
+      minutes, starts: num(p.starts), goals: num(p.goals_scored), assists: num(p.assists),
+      xg: num(p.expected_goals), xa: num(p.expected_assists), xgi: num(p.expected_goal_involvements),
+      ict: num(p.ict_index), ict90, bonus: num(p.bonus), cleanSheets: num(p.clean_sheets),
+      saves: num(p.saves), goalsConceded: num(p.goals_conceded), defContrib: num(p.defensive_contribution),
+      bps: num(p.bps), status: p.status, avail, news: p.news || '', chance,
+      fixtures: team.fixtures, avgDiff3: team.avgDiff3, avgDiff5: team.avgDiff5,
+      proj, value, ppm: price > 0 ? num(p.total_points) / price : 0,
+      valueForm: num(p.value_form), costChange: num(p.cost_change_event),
     };
   });
 
@@ -171,7 +173,6 @@ function fixtureBadges(fixtures, compact = false) {
     return `<span class="fx diff-${d}" title="GW${f.gw}: ${esc(f.opp)} (${f.home ? 'home' : 'away'}) — difficulty ${f.diff}">${label}</span>`;
   }).join('');
 }
-
 function diffClass(d) { return `diff-${clamp(Math.round(d), 1, 5)}`; }
 
 function computeTabs() {
@@ -221,12 +222,13 @@ function renderKpis() {
     { label: 'Easiest fixtures', value: easiest ? esc(easiest.short) : '—', sub: easiest ? `Avg difficulty ${easiest.avgDiff5.toFixed(1)} over next 5 GWs` : '' },
   ];
   $('#kpis').innerHTML = kpis.map((k) => `
-    <div class="kpi">
+    <div class="kpi" data-tilt>
       <span class="kpi-label">${k.label}</span>
       <span class="kpi-value">${k.value}</span>
       <span class="kpi-sub">${k.sub}</span>
     </div>
   `).join('');
+  attachTilt();
 }
 
 function renderTabs() {
@@ -234,6 +236,12 @@ function renderTabs() {
   $('#tabs').innerHTML = tabs.map((t) => `
     <button class="tab ${t.id === state.activeTab ? 'active' : ''}" data-tab="${t.id}" type="button">${t.label}</button>
   `).join('');
+}
+
+function playerPhotoImg(p, cls = '') {
+  const url = photoUrl(p);
+  const fallback = `<span class="avatar-fallback">${initialsAvatar(p.name)}</span>`;
+  return `<img class="${cls}" src="${url}" alt="${esc(p.name)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">${fallback}`;
 }
 
 function renderPicks() {
@@ -244,28 +252,39 @@ function renderPicks() {
   $('#picks-sub').textContent = `${list.length} players · ${active.hint}`;
   $('#pick-cards').innerHTML = list.map((p) => {
     const pct = Math.round((active.bar(p) / barMax) * 100);
+    const rating = Math.round(p.proj * 4 + 40);
     return `
-      <article class="pick-card" data-player="${p.id}" tabindex="0">
+      <article class="pick-card" data-player="${p.id}" tabindex="0" data-tilt>
+        <div class="card-photo">
+          <span class="pos-badge pos ${POS_CLASS[p.pos]}">${p.pos}</span>
+          <div class="rating">${rating}<small>OVR</small></div>
+          ${playerPhotoImg(p, '')}
+        </div>
         <div class="pick-top">
-          <span class="pos ${POS_CLASS[p.pos]}">${p.pos}</span>
-          <span class="pick-team">${esc(p.team)}</span>
+          <span class="card-team">${esc(p.team)} · ${esc(p.teamName)}</span>
           <span class="pick-price">${fmtPrice(p.price)}</span>
         </div>
-        <h3>${esc(p.name)}</h3>
-        <div class="pick-metric"><strong>${active.metric(p)}</strong></div>
+        <h3 class="card-name">${esc(p.name)}</h3>
+        <div class="card-metric"><strong>${active.metric(p)}</strong></div>
         <div class="bar"><span style="width:${pct}%"></span></div>
-        <div class="pick-stats">
+        <div class="card-stats">
           <div><span>Proj</span><b>${p.proj.toFixed(1)}</b></div>
           <div><span>Form</span><b>${p.form.toFixed(1)}</b></div>
           <div><span>PPG</span><b>${p.ppg.toFixed(1)}</b></div>
           <div><span>Own</span><b>${p.ownership.toFixed(0)}%</b></div>
         </div>
         <div class="fixture-row">${fixtureBadges(p.fixtures, true)}</div>
-        <p class="pick-why">${pickReason(p)}</p>
+        <p class="card-why">${pickReason(p)}</p>
       </article>
     `;
   }).join('');
+  attachTilt();
+  $$('.pick-card').forEach((c) => {
+    c.addEventListener('mouseenter', () => grantXp(1, 'Scouted a pick'));
+  });
 }
+
+// fix pos badge color inline hack: redo cleaner
 
 function computeValueXI() {
   const pool = state.players.filter((p) => p.avail && p.minutes >= 270 && p.starts >= 3);
@@ -319,6 +338,7 @@ function renderXI() {
     return `<div class="pitch-row">${group.map((p) => `
       <div class="slot" data-player="${p.id}">
         <span class="slot-pos">${pos}</span>
+        <img class="slot-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'" style="width:46px;height:54px;object-fit:contain;margin:0 auto 0.2rem;display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,0.4))">
         <span class="slot-name">${esc(p.name)}</span>
         <span class="slot-meta">${esc(p.team)} · <span class="slot-price">${fmtPrice(p.price)}</span></span>
         <span class="slot-meta">${p.proj.toFixed(1)} proj</span>
@@ -362,7 +382,12 @@ function renderTable() {
   const tbody = $('#player-tbody');
   tbody.innerHTML = rows.map((p) => `
     <tr data-player="${p.id}" class="${p.avail ? '' : 'unavail'}">
-      <td class="col-player"><b>${esc(p.name)}</b><span class="team-tag">${esc(p.team)}${p.avail ? '' : ' ⚠'}</span></td>
+      <td class="col-player">
+        <div style="display:flex;align-items:center;gap:0.4rem">
+          <img class="row-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'">
+          <div><b>${esc(p.name)}</b><span class="team-tag">${esc(p.team)}${p.avail ? '' : ' ⚠'}</span></div>
+        </div>
+      </td>
       <td><span class="pos ${POS_CLASS[p.pos]}">${p.pos}</span></td>
       <td>${fmtPrice(p.price)}</td>
       <td>${p.totalPoints}</td>
@@ -379,7 +404,6 @@ function renderTable() {
   const sub = `${rows.length} players shown · ${state.players.length} total · unavailable players are dimmed`;
   $('#table-sub').textContent = sub;
 
-  // header sort indicators
   document.querySelectorAll('#player-table thead th[data-sort]').forEach((th) => {
     const key = th.dataset.sort;
     th.classList.toggle('sorted', key === state.sort.key);
@@ -409,15 +433,11 @@ function renderScatter() {
 
   const xTicks = [];
   for (let v = Math.ceil(xMin); v <= xMax; v += 1) xTicks.push(v);
-  const yTicks = [];
-  for (let v = 0; v <= yMax; v += Math.max(20, yMax / 6 > 0 ? Math.round(yMax / 6 / 10) * 10 || 20 : 20)) yTicks.push(v);
-  // ensure sensible y ticks
   const yStep = yMax >= 200 ? 50 : (yMax >= 100 ? 20 : 10);
   const yTickVals = [];
   for (let v = 0; v <= yMax; v += yStep) yTickVals.push(v);
 
   let html = '';
-  // grid lines
   yTickVals.forEach((v) => {
     const y = yScale(v);
     html += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />`;
@@ -428,31 +448,26 @@ function renderScatter() {
     html += `<line x1="${x}" y1="${pad.t}" x2="${x}" y2="${H - pad.b}" stroke="rgba(148,163,184,0.08)" />`;
     html += `<text x="${x}" y="${H - pad.b + 16}" text-anchor="middle" fill="#94a3b8" font-size="10">£${v}m</text>`;
   });
-  // axes
   html += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${H - pad.b}" stroke="rgba(148,163,184,0.35)" />`;
   html += `<line x1="${pad.l}" y1="${H - pad.b}" x2="${W - pad.r}" y2="${H - pad.b}" stroke="rgba(148,163,184,0.35)" />`;
-  // axis titles
   html += `<text x="${W / 2}" y="${H - 6}" text-anchor="middle" fill="#94a3b8" font-size="11">Price</text>`;
   html += `<text x="14" y="${H / 2}" text-anchor="middle" fill="#94a3b8" font-size="11" transform="rotate(-90 14 ${H / 2})">Season points</text>`;
 
-  // dots (sorted so high points on top)
   const ordered = [...pts].sort((a, b) => a.totalPoints - b.totalPoints);
   ordered.forEach((p) => {
     const x = xScale(p.price);
     const y = yScale(p.totalPoints);
-    html += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${color(p)}" fill-opacity="0.72" stroke="rgba(0,0,0,0.25)" stroke-width="0.5" data-player="${p.id}" style="cursor:pointer" />`;
+    html += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.8" fill="${color(p)}" fill-opacity="0.75" stroke="rgba(0,0,0,0.25)" stroke-width="0.5" data-player="${p.id}" style="cursor:pointer" />`;
   });
 
   svg.innerHTML = html;
 
-  // legend
   const counts = {};
   pts.forEach((p) => { counts[p.pos] = (counts[p.pos] || 0) + 1; });
   $('#scatter-legend').innerHTML = Object.keys(POS).map((k) => POS[k]).map((pos) => `
     <span class="legend-item"><span class="legend-dot" style="background:var(${pos === 'GK' ? '--gk' : pos === 'DEF' ? '--def' : pos === 'MID' ? '--mid' : '--fwd'})"></span>${pos} <span style="opacity:.6">(${counts[pos] || 0})</span></span>
   `).join('');
 
-  // tooltip handlers (re-bind)
   svg.onmousemove = (e) => {
     const target = e.target;
     if (!target || target.nodeName !== 'circle') { hideTooltip(); return; }
@@ -478,9 +493,7 @@ function renderScatter() {
   };
 }
 
-function hideTooltip() {
-  $('#chart-tooltip').classList.add('hidden');
-}
+function hideTooltip() { $('#chart-tooltip').classList.add('hidden'); }
 
 function renderHeatmap() {
   const teams = [...state.teams].sort((a, b) => a.avgDiff5 - b.avgDiff5 || a.short.localeCompare(b.short));
@@ -506,8 +519,9 @@ function openModal(id) {
   const body = $('#modal-body');
   body.innerHTML = `
     <div class="modal-head">
-      <span class="pos ${POS_CLASS[p.pos]}">${p.pos}</span>
+      <img class="modal-photo" src="${photoUrl(p)}" alt="${esc(p.name)}" onerror="this.style.display='none'">
       <div>
+        <span class="pos ${POS_CLASS[p.pos]}">${p.pos}</span>
         <h2 id="modal-title">${esc(p.name)}</h2>
         <p>${esc(p.fullName)} · ${esc(p.teamName)} (${esc(p.team)})</p>
       </div>
@@ -547,6 +561,7 @@ function openModal(id) {
   `;
   $('#modal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  grantXp(2, 'Inspected a player');
 }
 
 function closeModal() {
@@ -567,13 +582,11 @@ function setLoading() {
   $('#error').classList.add('hidden');
   $('#content').classList.add('hidden');
 }
-
 function showContent() {
   $('#loading').classList.add('hidden');
   $('#error').classList.add('hidden');
   $('#content').classList.remove('hidden');
 }
-
 function showError(err) {
   $('#loading').classList.add('hidden');
   $('#content').classList.add('hidden');
@@ -597,17 +610,526 @@ function renderAll() {
   renderTable();
   showContent();
   state.updatedAt = new Date();
+  renderDraft();
+  renderArena();
+  renderLevel();
 }
 
+/* ---------- DRAFT BUILDER ---------- */
+function initDraft() {
+  state.draft.formation = '4-3-3';
+  state.draft.slots = [];
+  state.draft.bench = [];
+  const sel = $('#draft-formation');
+  if (sel) sel.value = '4-3-3';
+  renderDraft();
+}
+
+function draftFormation() {
+  return FORMATIONS[state.draft.formation] || FORMATIONS['4-3-3'];
+}
+
+function draftSlotsFilled() {
+  return state.draft.slots.length;
+}
+function draftCost() {
+  return state.draft.slots.reduce((s, p) => s + p.price, 0);
+}
+function draftProj() {
+  return state.draft.slots.reduce((s, p) => s + p.proj, 0);
+}
+function draftPoints() {
+  // starters = top by proj within formation; bench rest
+  const slots = [...state.draft.slots];
+  // assign starters: pick best per position according to formation quotas
+  const q = draftFormation();
+  const byPos = { GK:[], DEF:[], MID:[], FWD:[] };
+  slots.forEach((p) => byPos[p.pos].push(p));
+  const starters = [];
+  Object.keys(q).forEach((pos) => {
+    const sorted = byPos[pos].sort((a,b) => b.proj - a.proj);
+    starters.push(...sorted.slice(0, q[pos]));
+  });
+  const starterPts = starters.reduce((s,p) => s + p.proj, 0);
+  const benchPts = slots.filter((p) => !starters.includes(p)).reduce((s,p) => s + p.proj * 0.1, 0);
+  return { starters, starterPts, benchPts, total: starterPts + benchPts };
+}
+
+function addDraftPlayer(p) {
+  if (state.draft.slots.find((x) => x.id === p.id)) return;
+  // enforce max 3 per team
+  const teamCount = {};
+  state.draft.slots.forEach((x) => { teamCount[x.teamId] = (teamCount[x.teamId]||0)+1; });
+  if ((teamCount[p.teamId]||0) >= 3) { toast('Max 3 players per team', 'warn'); return; }
+  const q = draftFormation();
+  const posCount = state.draft.slots.filter((x) => x.pos === p.pos).length;
+  const maxPos = q[p.pos] + (DRAFT_SQUAD - DRAFT_STARTERS); // allow bench extras
+  // simple: cap positions loosely
+  if (state.draft.slots.length >= DRAFT_SQUAD) { toast('Squad full (15 players)', 'warn'); return; }
+  if (draftCost() + p.price > DRAFT_BUDGET) { toast('Over budget', 'warn'); return; }
+  state.draft.slots.push(p);
+  grantXp(3, 'Added a player');
+  unlockBadge('first_pick', 'First Signing', 'Added a player to your draft');
+  renderDraft();
+}
+
+function removeDraftPlayer(id) {
+  state.draft.slots = state.draft.slots.filter((p) => p.id !== id);
+  renderDraft();
+}
+
+function autoFillDraft() {
+  const pool = state.players.filter((p) => p.avail && p.minutes >= 180);
+  const q = draftFormation();
+  const teamCount = {};
+  const picked = [];
+  let budget = DRAFT_BUDGET;
+  // need 11 starters + 4 bench (1 GK, 2 DEF, ... approx). Simpler: fill starters by value per position, then bench best remaining.
+  const starters = [];
+  Object.keys(q).forEach((pos) => {
+    const candidates = pool.filter((p) => p.pos === pos && !picked.includes(p))
+      .sort((a,b) => b.value - a.value);
+    let taken = 0;
+    for (const p of candidates) {
+      if (taken >= q[pos]) break;
+      if ((teamCount[p.teamId]||0) >= 3) continue;
+      if (budget - p.price < 0) continue;
+      starters.push(p); picked.push(p);
+      teamCount[p.teamId] = (teamCount[p.teamId]||0)+1;
+      budget -= p.price; taken++;
+    }
+  });
+  // bench: 4 players (1 GK, 2 DEF/MID, 1 FWD) best value remaining
+  const benchTargets = { GK:1, DEF:2, MID:2, FWD:1 };
+  // adjust to 4 total
+  const bench = [];
+  let benchLeft = 4;
+  const remaining = pool.filter((p) => !picked.includes(p)).sort((a,b) => b.value - a.value);
+  for (const p of remaining) {
+    if (bench.length >= 4) break;
+    if ((teamCount[p.teamId]||0) >= 3) continue;
+    if (budget - p.price < 0) continue;
+    // limit bench GK to 1 etc - loose
+    bench.push(p); picked.push(p);
+    teamCount[p.teamId] = (teamCount[p.teamId]||0)+1;
+    budget -= p.price;
+  }
+  state.draft.slots = [...starters, ...bench];
+  grantXp(15, 'Auto-filled squad');
+  unlockBadge('autofill', 'Tactician', 'Auto-filled a squad');
+  toast('Squad auto-filled with best value picks', 'success');
+  renderDraft();
+}
+
+function clearDraft() {
+  state.draft.slots = [];
+  renderDraft();
+}
+
+function renderDraft() {
+  // stats
+  const cost = draftCost();
+  const remaining = DRAFT_BUDGET - cost;
+  const { starterPts, benchPts, total } = draftPoints();
+  const count = state.draft.slots.length;
+  const budgetClass = remaining >= 0 ? 'budget-ok' : 'budget-bad';
+  const statsEl = $('#draft-stats');
+  if (statsEl) {
+    statsEl.innerHTML = `
+      <div class="draft-stat">
+        <div class="ds-label">Budget used</div>
+        <div class="ds-value ${budgetClass}">£${cost.toFixed(1)}m</div>
+        <div class="ds-bar"><span style="width:${Math.min(100,(cost/DRAFT_BUDGET)*100)}%"></span></div>
+      </div>
+      <div class="draft-stat">
+        <div class="ds-label">Remaining</div>
+        <div class="ds-value ${budgetClass}">£${remaining.toFixed(1)}m</div>
+        <div class="ds-bar"><span style="width:${Math.min(100,(remaining/DRAFT_BUDGET)*100)}%"></span></div>
+      </div>
+      <div class="draft-stat">
+        <div class="ds-label">Squad size</div>
+        <div class="ds-value">${count}/${DRAFT_SQUAD}</div>
+        <div class="ds-bar"><span style="width:${(count/DRAFT_SQUAD)*100}%"></span></div>
+      </div>
+      <div class="draft-stat">
+        <div class="ds-label">Projected pts</div>
+        <div class="ds-value" style="color:var(--accent-2)">${total.toFixed(1)}</div>
+        <div class="ds-bar"><span style="width:${Math.min(100,(total/80)*100)}%"></span></div>
+      </div>
+    `;
+  }
+  renderDraftPitch();
+  renderDraftBench();
+  renderDraftPool();
+  renderDraftAnalysis();
+}
+
+function renderDraftPitch() {
+  const pitch = $('#draft-pitch');
+  if (!pitch) return;
+  const q = draftFormation();
+  const slots = state.draft.slots;
+  const byPos = { GK:[], DEF:[], MID:[], FWD:[] };
+  slots.forEach((p) => byPos[p.pos].push(p));
+  const rows = ['FWD','MID','DEF','GK'].map((pos) => {
+    const need = q[pos];
+    const filled = byPos[pos];
+    const cells = [];
+    for (let i = 0; i < need; i++) {
+      const p = filled[i];
+      if (p) {
+        cells.push(`
+          <div class="draft-slot filled" data-remove="${p.id}">
+            <span class="ds-pos">${pos}</span>
+            <img class="ds-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'">
+            <span class="ds-name">${esc(p.name)}</span>
+            <span class="ds-meta">${esc(p.team)} · ${fmtPrice(p.price)}</span>
+            <span class="remove-x">✕</span>
+          </div>
+        `);
+      } else {
+        cells.push(`
+          <div class="draft-slot empty" data-pos="${pos}">
+            <span class="ds-pos">${pos}</span>
+            <span style="font-size:1.4rem;opacity:0.4">+</span>
+            <span class="ds-meta">empty</span>
+          </div>
+        `);
+      }
+    }
+    return `<div class="draft-row">${cells.join('')}</div>`;
+  });
+  pitch.innerHTML = rows.join('');
+  // remove handlers
+  pitch.querySelectorAll('[data-remove]').forEach((el) => {
+    el.addEventListener('click', (e) => { e.stopPropagation(); removeDraftPlayer(Number(el.dataset.remove)); });
+  });
+}
+
+function renderDraftBench() {
+  const bench = $('#draft-bench');
+  if (!bench) return;
+  const q = draftFormation();
+  const slots = state.draft.slots;
+  const byPos = { GK:[], DEF:[], MID:[], FWD:[] };
+  slots.forEach((p) => byPos[p.pos].push(p));
+  const benchPlayers = [];
+  Object.keys(q).forEach((pos) => {
+    const extra = byPos[pos].slice(q[pos]);
+    benchPlayers.push(...extra);
+  });
+  bench.innerHTML = benchPlayers.map((p) => `
+    <div class="draft-slot filled" style="width:100px;min-height:80px" data-remove="${p.id}">
+      <span class="ds-pos">BENCH</span>
+      <img class="ds-photo" src="${photoUrl(p)}" alt="" style="width:36px;height:42px" onerror="this.style.display='none'">
+      <span class="ds-name" style="font-size:0.75rem">${esc(p.name)}</span>
+      <span class="remove-x">✕</span>
+    </div>
+  `).join('') || '<span style="color:var(--muted);font-size:0.85rem">No bench players yet.</span>';
+  bench.querySelectorAll('[data-remove]').forEach((el) => {
+    el.addEventListener('click', (e) => { e.stopPropagation(); removeDraftPlayer(Number(el.dataset.remove)); });
+  });
+}
+
+function renderDraftPool() {
+  const pool = $('#draft-pool');
+  if (!pool) return;
+  const f = state.draftFilters;
+  const q = f.q.trim().toLowerCase();
+  let rows = state.players.filter((p) => p.avail && p.minutes >= 90);
+  if (q) rows = rows.filter((p) => p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q));
+  if (f.pos !== 'all') rows = rows.filter((p) => p.pos === f.pos);
+  const sortKey = f.sort;
+  const getter = sortKey === 'price' ? (p) => p.price : sortKey === 'pts' ? (p) => p.totalPoints : sortKey === 'proj' ? (p) => p.proj : (p) => p.value;
+  rows.sort((a,b) => getter(b) - getter(a));
+  const inSquad = new Set(state.draft.slots.map((p) => p.id));
+  pool.innerHTML = rows.slice(0, 80).map((p) => `
+    <div class="pool-card ${inSquad.has(p.id) ? 'in-squad' : ''}" data-add="${p.id}">
+      <img class="pc-photo" src="${photoUrl(p)}" alt="" onerror="this.style.display='none'">
+      <span class="pc-name">${esc(p.name)}</span>
+      <span class="pc-meta">${esc(p.team)} · ${p.pos}</span>
+      <span class="pc-price">${fmtPrice(p.price)}</span>
+      <span class="pc-value">${p.value.toFixed(2)} pts/£m</span>
+    </div>
+  `).join('');
+  pool.querySelectorAll('[data-add]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const p = state.playerMap.get(Number(el.dataset.add));
+      if (p) addDraftPlayer(p);
+    });
+  });
+}
+
+function renderDraftAnalysis() {
+  const body = $('#draft-analysis-body');
+  if (!body) return;
+  const slots = state.draft.slots;
+  if (!slots.length) {
+    body.innerHTML = '<p class="sub">Add players to see squad analysis.</p>';
+    return;
+  }
+  const { starters, starterPts, benchPts, total } = draftPoints();
+  const cost = draftCost();
+  const byPos = { GK:0, DEF:0, MID:0, FWD:0 };
+  slots.forEach((p) => byPos[p.pos]++);
+  const teamCount = {};
+  slots.forEach((p) => { teamCount[p.team] = (teamCount[p.team]||0)+1; });
+  const topTeams = Object.entries(teamCount).sort((a,b) => b[1]-a[1]).slice(0,4);
+  const avgValue = slots.reduce((s,p) => s + p.value, 0) / slots.length;
+  const avgPrice = cost / slots.length;
+  const maxPlayer = [...slots].sort((a,b) => b.proj - a.proj)[0];
+  body.innerHTML = `
+    <div class="analysis-grid">
+      <div class="analysis-card">
+        <h4>Projected Score</h4>
+        <div class="ac-value" style="color:var(--accent-2)">${total.toFixed(1)} pts</div>
+        <ul>
+          <li>Starters: ${starterPts.toFixed(1)}</li>
+          <li>Bench: ${benchPts.toFixed(1)}</li>
+          <li>Best captain: ${maxPlayer ? esc(maxPlayer.name) + ' (' + maxPlayer.proj.toFixed(1) + ')' : '—'}</li>
+        </ul>
+      </div>
+      <div class="analysis-card">
+        <h4>Composition</h4>
+        <div class="ac-value">${slots.length} players</div>
+        <ul>
+          <li>GK ${byPos.GK} · DEF ${byPos.DEF}</li>
+          <li>MID ${byPos.MID} · FWD ${byPos.FWD}</li>
+          <li>Avg value ${avgValue.toFixed(2)} pts/£m</li>
+          <li>Avg price £${avgPrice.toFixed(1)}m</li>
+        </ul>
+      </div>
+      <div class="analysis-card">
+        <h4>Team Spread</h4>
+        <div class="ac-value">${Object.keys(teamCount).length} teams</div>
+        <ul>${topTeams.map(([t,n]) => `<li>${esc(t)}: ${n}</li>`).join('')}</ul>
+      </div>
+      <div class="analysis-card">
+        <h4>Budget Health</h4>
+        <div class="ac-value" style="color:${DRAFT_BUDGET-cost>=0?'var(--accent-2)':'#f87171'}">£${(DRAFT_BUDGET-cost).toFixed(1)}m left</div>
+        <ul>
+          <li>Spent £${cost.toFixed(1)}m of £${DRAFT_BUDGET.toFixed(1)}m</li>
+          <li>${cost/DRAFT_BUDGET*100 > 95 ? '⚠ Tight budget' : '✓ Healthy'}</li>
+        </ul>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- ARENA / GAMIFICATION ---------- */
+const BADGES = [
+  { id: 'first_load', icon: '⚽', name: 'First Whistle', desc: 'Loaded live data' },
+  { id: 'first_pick', icon: '✍️', name: 'First Signing', desc: 'Added a draft player' },
+  { id: 'autofill', icon: '🧠', name: 'Tactician', desc: 'Auto-filled a squad' },
+  { id: 'scout', icon: '🔍', name: 'Scout', desc: 'Inspected 5 players' },
+  { id: 'explorer', icon: '🧭', name: 'Explorer', desc: 'Viewed all tabs' },
+  { id: 'level5', icon: '⭐', name: 'Rising Star', desc: 'Reached level 5' },
+];
+const ARENA_CHALLENGES = [
+  { icon: '🎯', title: 'Value Hunter', desc: 'Find the player with highest pts/£m and open their card.', xp: 10 },
+  { icon: '💰', title: 'Budget Boss', desc: 'Build a full 15-player squad under £95m.', xp: 25 },
+  { icon: '👑', title: 'Captain Call', desc: 'Pick a captain with projected points above 8.', xp: 15 },
+  { icon: '🛡️', title: 'Clean Sheet Seeker', desc: 'Find a defender with 5+ clean sheets.', xp: 10 },
+  { icon: '🔥', title: 'Form Chaser', desc: 'Find a player with form above 7.', xp: 10 },
+];
+
+function renderArena() {
+  const grid = $('#arena-grid');
+  if (grid) {
+    grid.innerHTML = ARENA_CHALLENGES.map((c) => `
+      <div class="arena-card" data-challenge="${c.title}">
+        <span class="ac-xp">+${c.xp} XP</span>
+        <div class="ac-icon">${c.icon}</div>
+        <div class="ac-title">${c.title}</div>
+        <div class="ac-desc">${c.desc}</div>
+      </div>
+    `).join('');
+    grid.querySelectorAll('[data-challenge]').forEach((el) => {
+      el.addEventListener('click', () => {
+        grantXp(5, 'Challenge accepted');
+        toast('Challenge accepted! Explore to complete.', 'success');
+      });
+    });
+  }
+  const badges = $('#badges');
+  if (badges) {
+    badges.innerHTML = BADGES.map((b) => `
+      <span class="badge ${state.badges.has(b.id) ? 'unlocked' : 'locked'}" title="${esc(b.desc)}">
+        <span>${b.icon}</span><span>${b.name}</span>
+      </span>
+    `).join('');
+  }
+}
+
+function grantXp(amount, reason) {
+  state.xp += amount;
+  const newLevel = Math.floor(state.xp / 100) + 1;
+  if (newLevel > state.level) {
+    state.level = newLevel;
+    toast(`Level up! You are now level ${state.level}`, 'success');
+    if (state.level >= 5) unlockBadge('level5', 'Rising Star', 'Reached level 5');
+  }
+  renderLevel();
+  if (reason) console.debug('XP', amount, reason);
+}
+
+function unlockBadge(id, name, desc) {
+  if (state.badges.has(id)) return;
+  state.badges.add(id);
+  toast(`Badge unlocked: ${name}`, 'success');
+  renderArena();
+}
+
+function renderLevel() {
+  const txt = $('#level-text');
+  const bar = $('#level-bar');
+  if (txt) txt.textContent = `Lvl ${state.level}`;
+  if (bar) bar.style.width = `${state.xp % 100}%`;
+}
+
+function toast(msg, type = 'info') {
+  const stack = $('#toast-stack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<div class="toast-title">${esc(msg)}</div>`;
+  stack.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+/* ---------- CURSOR EFFECTS ---------- */
+function initCursor() {
+  const glow = $('#cursor-glow');
+  let mx = window.innerWidth / 2, my = window.innerHeight / 2;
+  let gx = mx, gy = my;
+  document.addEventListener('mousemove', (e) => {
+    mx = e.clientX; my = e.clientY;
+    if (glow) { glow.style.left = mx + 'px'; glow.style.top = my + 'px'; }
+    // update panel/card mouse vars for hover glow
+    document.querySelectorAll('.panel, .kpi, .pick-card').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (inside) {
+        el.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100) + '%');
+        el.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100) + '%');
+      }
+    });
+  });
+  // 3D tilt on cards
+  document.addEventListener('mousemove', (e) => {
+    document.querySelectorAll('[data-tilt]').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (inside) {
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        el.style.setProperty('--rx', (-y * 8) + 'deg');
+        el.style.setProperty('--ry', (x * 10) + 'deg');
+        el.style.setProperty('--cx', (x * 40) + 'px');
+        el.style.setProperty('--cy', (y * 40) + 'px');
+      } else {
+        el.style.setProperty('--rx', '0deg');
+        el.style.setProperty('--ry', '0deg');
+      }
+    });
+  });
+  // background particles
+  initParticles();
+}
+
+function initParticles() {
+  const canvas = $('#bg-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let w, h, particles;
+  function resize() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+    particles = Array.from({ length: Math.min(90, Math.floor(w * h / 18000)) }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 0.35,
+      vy: (Math.random() - 0.5) * 0.35,
+      r: Math.random() * 1.6 + 0.4,
+      a: Math.random() * 0.5 + 0.2,
+    }));
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  let mx = w/2, my = h/2;
+  document.addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; });
+  function step() {
+    ctx.clearRect(0, 0, w, h);
+    particles.forEach((p) => {
+      // gentle attraction to cursor
+      const dx = mx - p.x, dy = my - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 220 && dist > 0) {
+        p.vx += (dx / dist) * 0.012;
+        p.vy += (dy / dist) * 0.012;
+      }
+      p.vx *= 0.985; p.vy *= 0.985;
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0) p.x = w; if (p.x > w) p.x = 0;
+      if (p.y < 0) p.y = h; if (p.y > h) p.y = 0;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(120,180,255,${p.a})`;
+      ctx.fill();
+    });
+    // connect nearby
+    for (let i = 0; i < particles.length; i++) {
+      for (let j = i + 1; j < particles.length; j++) {
+        const a = particles[i], b = particles[j];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < 110) {
+          ctx.strokeStyle = `rgba(34,197,94,${(1 - d/110) * 0.18})`;
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(step);
+  }
+  step();
+}
+
+function attachTilt() {
+  // tilt already handled by global mousemove over [data-tilt]
+}
+
+/* ---------- VIEW SWITCHING ---------- */
+function switchView(v) {
+  state.view = v;
+  $$('.view').forEach((el) => el.classList.toggle('hidden', el.id !== `view-${v}`));
+  $$('#main-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
+  grantXp(2, 'Switched view');
+  if (v === 'draft') unlockBadge('explorer', 'Explorer', 'Viewed all tabs');
+  if (v === 'arena') renderArena();
+}
+
+/* ---------- WIRE EVENTS ---------- */
 function wireEvents() {
+  // main tabs
+  $('#main-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-view]');
+    if (!btn) return;
+    switchView(btn.dataset.view);
+  });
+
   $('#refresh-btn').addEventListener('click', () => load());
 
+  // dashboard picks tabs
   $('#tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-tab]');
     if (!btn) return;
     state.activeTab = btn.dataset.tab;
     renderTabs();
     renderPicks();
+    grantXp(1, 'Changed tab');
   });
 
   $('#filter-search').addEventListener('input', (e) => { state.filters.q = e.target.value; renderTable(); });
@@ -651,17 +1173,44 @@ function wireEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal();
   });
-
-  // keyboard support for pick cards
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       const card = e.target.closest('.pick-card');
       if (card) openModal(Number(card.dataset.player));
     }
   });
+
+  // draft events
+  const formSel = $('#draft-formation');
+  if (formSel) formSel.addEventListener('change', (e) => {
+    state.draft.formation = e.target.value;
+    renderDraft();
+    grantXp(2, 'Changed formation');
+  });
+  const af = $('#draft-autofill');
+  if (af) af.addEventListener('click', () => autoFillDraft());
+  const cl = $('#draft-clear');
+  if (cl) cl.addEventListener('click', () => { clearDraft(); toast('Squad cleared', 'info'); });
+
+  const ds = $('#draft-search');
+  if (ds) ds.addEventListener('input', (e) => { state.draftFilters.q = e.target.value; renderDraftPool(); });
+  const dp = $('#draft-pos');
+  if (dp) dp.addEventListener('change', (e) => { state.draftFilters.pos = e.target.value; renderDraftPool(); });
+  const dsort = $('#draft-sort');
+  if (dsort) dsort.addEventListener('change', (e) => { state.draftFilters.sort = e.target.value; renderDraftPool(); });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   wireEvents();
+  initCursor();
   load();
+});
+
+// scout badge: count player-card opens
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-player]');
+  if (el) {
+    state.scoutCount++;
+    if (state.scoutCount >= 5) unlockBadge('scout', 'Scout', 'Inspected 5 players');
+  }
 });
